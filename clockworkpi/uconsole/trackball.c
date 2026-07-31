@@ -51,10 +51,10 @@ static float rateToVelocityCurve(float input, float acceleration_scale) {
     return 0; // Lower deadzone for finer control
 
   float x = abs_input - 0.05f;
-  float accel = ((x * x) / 60.0f) * acceleration_scale;
-  float linear = x / 50.0f;
+  float accel = ((x * x) / 30.0f) * acceleration_scale;
+  float linear = x / 22.0f;
 
-  return 0.12f + linear + accel;
+  return 0.40f + linear + accel;
 }
 
 static void trackball_move(uint8_t axis, int8_t direction) {
