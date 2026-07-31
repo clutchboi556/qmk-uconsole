@@ -573,3 +573,61 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
       return true;
   }
 }
+
+/* Raw HID: let the host mirror the display power state onto the keyboard
+ * backlight, so the keys go dark with the screen. Level changes use the
+ * _noeeprom variants deliberately -- the display blanks many times a day and
+ * the STM32F103 emulates EEPROM in flash, so persisting every transition would
+ * burn the wear budget for nothing. The pre-blank level is kept here rather
+ * than sent by the host, so whatever the user picked with BL_STEP survives. */
+#if defined(RAW_ENABLE) && defined(BACKLIGHT_ENABLE)
+#include "raw_hid.h"
+
+#define RH_REPORT_SIZE 32
+
+enum {
+  RH_CMD_DISPLAY = 0x01, /* data[1]: 0 = display off, 1 = display on */
+  RH_CMD_QUERY   = 0x02,
+  RH_RESP_ERR    = 0xFF,
+};
+
+static uint8_t rh_saved_level = 0;
+static bool    rh_blanked     = false;
+
+static void rh_set_display(bool on) {
+  if (!on) {
+    if (!rh_blanked) {
+      rh_saved_level = get_backlight_level();
+      rh_blanked     = true;
+      backlight_level_noeeprom(0);
+    }
+  } else if (rh_blanked) {
+    rh_blanked = false;
+    backlight_level_noeeprom(rh_saved_level);
+  }
+}
+
+void raw_hid_receive(uint8_t *data, uint8_t length) {
+  uint8_t resp[RH_REPORT_SIZE] = {0};
+  (void)length;
+
+  switch (data[0]) {
+    case RH_CMD_DISPLAY:
+      rh_set_display(data[1] != 0);
+      break;
+    case RH_CMD_QUERY:
+      break;
+    default:
+      resp[0] = RH_RESP_ERR;
+      resp[1] = data[0];
+      raw_hid_send(resp, RH_REPORT_SIZE);
+      return;
+  }
+
+  resp[0] = data[0];
+  resp[1] = rh_blanked ? 0 : 1;   /* display state as we understand it */
+  resp[2] = get_backlight_level();
+  resp[3] = rh_saved_level;
+  raw_hid_send(resp, RH_REPORT_SIZE);
+}
+#endif
